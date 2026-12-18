@@ -1,0 +1,28 @@
+# Publishes to npm when a GitHub release is published, with provenance through npm's trusted
+# publishing (no token): on npmjs.com, the package's Settings name this repository and this workflow.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The tag matches the package's version
+        run: test "${GITHUB_REF_NAME}" = "v$(node -p 'require("./package.json").version')"
+      # prepublishOnly typechecks, tests and builds first
+      - run: npm publish

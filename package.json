@@ -1,0 +1,73 @@
+{
+  "name": "inksnap",
+  "version": "0.1.0",
+  "description": "Recognize the shape a hand-drawn stroke was meant to be: a line, arrow, arc, box, ellipse or polygon.",
+  "license": "MIT",
+  "author": "Ugochukwu Nneji <talktougee@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thisugee/inksnap.git"
+  },
+  "homepage": "https://github.com/thisugee/inksnap#readme",
+  "bugs": {
+    "url": "https://github.com/thisugee/inksnap/issues"
+  },
+  "keywords": [
+    "shape-recognition",
+    "shape-detection",
+    "gesture",
+    "sketch",
+    "freehand",
+    "ink",
+    "stroke",
+    "drawing",
+    "whiteboard",
+    "perfect-freehand",
+    "no-dependencies"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.cts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.lib.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:package": "publint --strict && attw --pack .",
+    "demo": "vite demo --port 3830 --strictPort",
+    "demo:build": "vite build demo --base ./ --outDir ../site --emptyOutDir",
+    "gif": "node scripts/record-demo-gif.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
+    "@types/node": "^24.19.2",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "perfect-freehand": "1.2.2",
+    "prettier": "^3.10.3",
+    "publint": "^0.3.25",
+    "tsdown": "0.23.1",
+    "typescript": "npm:@typescript/typescript6@~6.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  },
+  "packageManager": "pnpm@12.30.1"
+}

@@ -1,0 +1,39 @@
+name: A stroke it gets wrong
+description: A stroke that snapped to the wrong shape, or snapped when it should have stayed ink
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Draw the stroke in the demo (`pnpm demo`) and press **Copy stroke**, so it can become a test.
+  - type: textarea
+    id: points
+    attributes:
+      label: The stroke's points
+      description: The JSON that Copy stroke gives you, or the points you passed to recognizeStroke
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: meant
+    attributes:
+      label: What you meant to draw
+      placeholder: A rectangle, an arrow, nothing (it should stay ink)…
+    validations:
+      required: true
+  - type: input
+    id: got
+    attributes:
+      label: What inksnap gave
+      placeholder: An ellipse, null…
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options
+      description: Anything you passed as options, and the inksnap version
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: How it was drawn (mouse, pen, finger), and a screenshot if it helps

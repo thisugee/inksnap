@@ -1,0 +1,193 @@
+# inksnap
+
+[![npm version](https://img.shields.io/npm/v/inksnap)](https://www.npmjs.com/package/inksnap)
+[![size](https://img.shields.io/bundlephobia/minzip/inksnap)](https://bundlephobia.com/package/inksnap)
+[![CI](https://github.com/thisugee/inksnap/actions/workflows/ci.yml/badge.svg)](https://github.com/thisugee/inksnap/actions/workflows/ci.yml)
+
+Recognize the shape a hand-drawn stroke was meant to be (a line, an arrow, an arc or a curved arrow, a rectangle, an ellipse, a diamond, or a polygon such as a triangle or a hexagon) and get it back as clean geometry, ready to snap to. When a stroke isn't clearly one of them, you get `null` and the ink stays ink. A wrong guess is worse than none.
+
+![A hand-drawn box, triangle and ellipse, an arrow and a curved arrow, each snapping to a clean shape as the pen lifts](https://raw.githubusercontent.com/thisugee/inksnap/main/assets/demo.gif)
+
+**[Try it in your browser →](https://thisugee.github.io/inksnap/)**
+
+- **Snap it, or just read it.** You get the shape's kind, place, size and turn, so it works for gestures and suggestions as well as snapping.
+- **Pairs with [perfect-freehand](https://github.com/steveruizok/perfect-freehand).** It takes the same points, so one draws the stroke and the other says what it was.
+- **Turned boxes.** A box drawn at an angle keeps its angle. One drawn a little crooked is squared up.
+- **Tidy polygons.** Triangles, parallelograms, trapezoids, pentagons and hexagons come out with sharp corners. One drawn nearly regular is made regular, a nearly square corner square, nearly parallel sides parallel.
+- **Arrows drawn in one go.** A straight or curved run with a head drawn back from its tip, one barb or both, without lifting the pen.
+- **Forgiving.** A closed shape whose ends stop a little short or run a little past is still closed. Fast and slow drawing read the same.
+- **Small and standalone:** about 6 KB minified and gzipped, no dependencies and no DOM. It runs in browsers, workers, Node and anywhere else JavaScript does.
+
+## Install
+
+```sh
+npm install inksnap
+```
+
+## Usage
+
+```ts
+import { recognizeStroke, shapePath } from "inksnap";
+
+const shape = recognizeStroke(points);
+
+if (shape) {
+  // Draw the clean shape in the stroke's place
+  path.setAttribute("d", shapePath(shape));
+}
+```
+
+`points` can be `[x, y]` or `[x, y, pressure]` pairs, as perfect-freehand takes them, `{ x, y }` objects, or one flat list `[x0, y0, x1, y1, ...]`.
+
+### With perfect-freehand
+
+Draw the ink while the pen moves, and snap it when the pen lifts:
+
+```ts
+import { getStroke } from "perfect-freehand";
+import { recognizeStroke, shapePath } from "inksnap";
+
+let points: number[][] = [];
+
+svg.addEventListener("pointerdown", event => {
+  points = [[event.offsetX, event.offsetY, event.pressure]];
+});
+
+svg.addEventListener("pointermove", event => {
+  if (event.buttons !== 1) return;
+  points.push([event.offsetX, event.offsetY, event.pressure]);
+  ink.setAttribute("d", getSvgPathFromStroke(getStroke(points)));
+});
+
+svg.addEventListener("pointerup", () => {
+  const shape = recognizeStroke(points);
+  if (shape) ink.setAttribute("d", shapePath(shape)); // and style it as an outline
+});
+```
+
+`getSvgPathFromStroke` is the helper from perfect-freehand's README. The [demo](https://thisugee.github.io/inksnap/) ([source](./demo/main.ts)) also snaps a stroke when the pen holds still at its end.
+
+### On a canvas
+
+`shapePath` gives SVG path data, which a 2D canvas draws through `Path2D`:
+
+```ts
+context.stroke(new Path2D(shapePath(shape)));
+```
+
+### Only some shapes
+
+A flowchart might take boxes and arrows but no ellipses. Pass `shapes`, and a stroke that's clearly a shape you left out comes back `null` rather than as the nearest one you allowed:
+
+```ts
+recognizeStroke(points, { shapes: ["rectangle", "diamond", "arrow"] });
+```
+
+`shapeName(shape)` gives a result's name as `shapes` lists it: `"triangle"` for a triangle, `"ellipse"` for an ellipse.
+
+### Polygons as your own shapes
+
+If your app's shapes are outlines drawn in a box, as a flowchart's hexagon is, `fitOutline` finds the box that stretches and turns your outline onto a recognized polygon, or `null` when it doesn't match. Give the outline's corners as shares of its box:
+
+```ts
+import { fitOutline, recognizeStroke } from "inksnap";
+
+const hexagon = [
+  { x: 0.25, y: 0 },
+  { x: 0.75, y: 0 },
+  { x: 1, y: 0.5 },
+  { x: 0.75, y: 1 },
+  { x: 0.25, y: 1 },
+  { x: 0, y: 0.5 },
+];
+
+const shape = recognizeStroke(points);
+const box = shape?.kind === "polygon" ? fitOutline(shape, hexagon) : null;
+// box is { x, y, width, height, rotation, center }, as a recognized box's
+```
+
+An outline is turned but never mirrored, so a parallelogram leaning the other way from yours fits only turned on its side. If your shapes can't be flipped, leave a fit turned more than 45 degrees as ink.
+
+## What you get back
+
+```ts
+type RecognizedShape =
+  | { kind: "line" | "arrow"; start: Point; end: Point }
+  | {
+      kind: "arc" | "curved-arrow";
+      start: Point;
+      through: Point; // halfway along it
+      end: Point;
+      center: Point; // of its circle
+      radius: number;
+      sweep: number; // degrees it turns through: positive clockwise on screen
+    }
+  | {
+      kind: "polygon";
+      name: "triangle" | "parallelogram" | "trapezoid" | "quadrilateral" | "pentagon" | "hexagon";
+      points: Point[]; // clockwise on screen, from the top
+      center: Point;
+    }
+  | {
+      kind: "box";
+      geometry: "rectangle" | "ellipse" | "diamond";
+      x: number; // the top left corner before it's turned
+      y: number;
+      width: number;
+      height: number;
+      rotation: number; // degrees, about (x, y): SVG's rotate(rotation, x, y)
+      center: Point;
+    };
+```
+
+For an arrow or a curved arrow, `end` is the tip its head was drawn at. A diamond stands on a corner: its corners are the middles of its box's sides. A rectangle or a diamond is a box, never a polygon: a four-cornered polygon is a parallelogram when both pairs of its opposite sides run parallel, a trapezoid when one pair does, and a quadrilateral otherwise.
+
+A polygon is tidied as a box is squared up. One drawn nearly regular is made regular, a triangle's nearly square corner square, nearly parallel sides parallel, and two nearly equal sides equal, so an isosceles triangle or trapezoid comes out symmetric. A side within `levelSnap` of level or upright is made so. An uneven polygon keeps its corners where they were drawn.
+
+## API
+
+### `recognizeStroke(points, options?)`
+
+The shape the stroke was drawn as, or `null`.
+
+| Option      | Default |                                                                                                                                                                                                               |
+| ----------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shapes`    | all     | Which of `"line"`, `"arrow"`, `"arc"`, `"curved-arrow"`, `"rectangle"`, `"ellipse"`, `"diamond"`, `"triangle"`, `"parallelogram"`, `"trapezoid"`, `"quadrilateral"`, `"pentagon"` and `"hexagon"` to look for |
+| `minSize`   | `24`    | Strokes smaller than this across are dots and ticks, never shapes                                                                                                                                             |
+| `levelSnap` | `10`    | A box turned less than this many degrees is squared up, and so is a polygon's side to level or upright                                                                                                        |
+
+### `shapeName(shape)`
+
+The result's name as `shapes` lists it.
+
+### `fitOutline(polygon, outline, options?)`
+
+The box (`{ x, y, width, height, rotation, center }`) that stretches and turns `outline`, its corners as shares of its box, onto a recognized polygon, or `null` when the outline has another number of corners or no box matches it closely. `tolerance` sets how closely, as a share of the box's average side, 0.08 by default. A fit turned less than `levelSnap` degrees, 10 by default, is squared up.
+
+### `shapePath(shape, options?)`
+
+SVG path data for the shape's outline, with an arrow's head. `headLength` sets how long the head is, 16 by default.
+
+## How it works
+
+1. The stroke is evened out to 96 points along its length, so the speed it was drawn at doesn't matter.
+2. It's **closed** when its end comes back near its start: within a fifth of its size, over the last third of the stroke, so an overshoot counts.
+3. An **open** stroke is a line when the run to its farthest point stays straight, and an arrow when a short head follows that points back along the shaft. Otherwise it's an arc when it stays close to a circle, turning one way, and a curved arrow when a head follows.
+4. A **closed** stroke is measured against a rectangle and an ellipse in the smallest box that holds it, and a diamond along its longest diagonal. The outline it strays from least wins, if it strays little enough. When a square fits both as a rectangle and as a diamond, the one that sits level was meant.
+5. It's also measured against a **polygon** through the corners it turns sharply at. Each side is the straight line nearest the stroke between two corners, and each corner is where two sides meet, so a corner drawn rounded comes out sharp. The polygon wins when it fits clearly better than the ellipse and the boxes, and when four corners don't make a box.
+
+Gesture recognizers such as $1 and $P compare a stroke with templates you give them and tell you which it looks most like. inksnap has no templates: it fits each outline to the stroke, so it gives back the shape itself, with its place, size and turn, ready to draw.
+
+## Limits
+
+- Polygons up to six corners, and arcs of a circle. Stars, waves, spirals and handwriting come back `null`.
+- One stroke at a time: a box drawn in four strokes isn't one shape.
+- Sizes are in the units of the points you give it. Scale `minSize` if yours aren't pixels.
+
+## Contributing
+
+A stroke it gets wrong is the most useful thing you can send: draw it in the [demo](https://thisugee.github.io/inksnap/), press **Copy stroke** and [open an issue](https://github.com/thisugee/inksnap/issues/new?template=bug_report.yml) with the points. See [CONTRIBUTING.md](./CONTRIBUTING.md) for working on the code.
+
+## License
+
+MIT

@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // The package itself: no DOM, so a browser global in src/ fails the typecheck
+    "lib": ["ES2023"]
+  },
+  "include": ["src"]
+}

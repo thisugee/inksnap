@@ -1,0 +1,15 @@
+name: Feature request
+description: A shape, an option or something else inksnap could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What are you building?
+      description: What it's for helps decide how it should work
