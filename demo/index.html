@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>inksnap</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: #f7f5f0;
+        --ink: #1d1c1a;
+        --muted: #77736b;
+        --shape: #2f5bd3;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #1a1917;
+          --ink: #ece9e2;
+          --muted: #9a958b;
+          --shape: #8fb0ff;
+        }
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          15px/1.4 system-ui,
+          sans-serif;
+      }
+      svg {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: crosshair;
+      }
+      header {
+        position: fixed;
+        top: 16px;
+        left: 16px;
+        right: 16px;
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        flex-wrap: wrap;
+        pointer-events: none;
+      }
+      header > * {
+        pointer-events: auto;
+      }
+      /* The ways to snap, and the buttons, on their own row */
+      .controls {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        flex-wrap: wrap;
+        flex-basis: 100%;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0;
+      }
+      #status {
+        color: var(--muted);
+      }
+      button {
+        font: inherit;
+        padding: 4px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--muted);
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      /* Recording the README's GIF (?record): only the title and what was seen */
+      .record .controls {
+        display: none;
+      }
+      .ink {
+        fill: var(--ink);
+      }
+      .shape {
+        fill: none;
+        stroke: var(--shape);
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+    </style>
+  </head>
+  <body>
+    <svg id="canvas"></svg>
+    <header>
+      <h1>inksnap</h1>
+      <span id="status"
+        >Draw a box, an ellipse, a triangle, a hexagon, a line, an arc or an arrow, straight or curved.</span
+      >
+      <div class="controls">
+        <span>Hold still at the end of a stroke to snap it.</span>
+        <label><input id="on-release" type="checkbox" checked /> Also snap when the pen lifts</label>
+        <button id="copy" type="button" disabled>Copy stroke</button>
+        <button id="clear" type="button">Clear</button>
+      </div>
+    </header>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
