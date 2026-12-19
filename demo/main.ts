@@ -10,7 +10,8 @@ const HOLD_MS = 450;
 /** How far the pen may drift and still be resting, in pixels. */
 const HOLD_SLOP = 4;
 
-const PROMPT = "Draw a box, an ellipse, a triangle, a hexagon, a line, an arc or an arrow, straight or curved.";
+const PROMPT =
+  "Draw a box, an ellipse, a triangle, a hexagon, a line, an arc or an arrow, straight, curved or elbowed.";
 
 const canvas = document.querySelector<SVGSVGElement>("#canvas")!;
 const status = document.querySelector<HTMLElement>("#status")!;
@@ -106,6 +107,11 @@ function describe(shape: RecognizedShape): string {
       return `an arc of ${Math.round(Math.abs(shape.sweep))}°`;
     case "curved-arrow":
       return `a curved arrow of ${Math.round(Math.abs(shape.sweep))}°`;
+    case "elbow":
+    case "elbow-arrow": {
+      const corners = shape.corners.length === 1 ? "one corner" : `${shape.corners.length} corners`;
+      return `${shape.kind === "elbow" ? "an elbow" : "an elbow arrow"} with ${corners}`;
+    }
     case "polygon":
       return `a ${shape.name}`;
     case "box": {
