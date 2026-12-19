@@ -6,14 +6,15 @@
 
 ![A hand-drawn box, triangle and ellipse, an arrow and a curved arrow, each snapping to a clean shape as the pen lifts](https://raw.githubusercontent.com/thisugee/inksnap/main/assets/demo.gif)
 
-Recognize the shape a hand-drawn stroke was meant to be (a line, an arrow, an arc or a curved arrow, a rectangle, an ellipse, a diamond, or a polygon such as a triangle or a hexagon) and get it back as clean geometry, ready to snap to. When a stroke isn't clearly one of them, you get `null` and the ink stays ink. A wrong guess is worse than none.
+Recognize the shape a hand-drawn stroke was meant to be (a line, an arrow, an arc or a curved arrow, an elbow or an elbow arrow, a rectangle, an ellipse, a diamond, or a polygon such as a triangle or a hexagon) and get it back as clean geometry, ready to snap to. When a stroke isn't clearly one of them, you get `null` and the ink stays ink. A wrong guess is worse than none.
 
 - **Snap it, or just read it.** You get the shape's kind, place, size and turn, so it works for gestures and suggestions as well as snapping.
 - **Turned boxes.** A box drawn at an angle keeps its angle. One drawn a little crooked is squared up, and an ellipse drawn nearly round comes out a circle.
 - **Tidy polygons.** Triangles, parallelograms, trapezoids, pentagons and hexagons come out with sharp corners. One drawn nearly regular is made regular, a nearly square corner square, nearly parallel sides parallel.
-- **Arrows drawn in one go.** A straight or curved run with a head drawn back from its tip, one barb or both, without lifting the pen.
+- **Arrows drawn in one go.** A straight, curved or elbowed run with a head drawn back from its tip, one barb or both, without lifting the pen.
+- **Elbows.** A stroke that runs level and upright by turns, as a diagram's connector does, comes out with square corners, even ones drawn rounded.
 - **Forgiving.** A closed shape whose ends stop a little short or run a little past is still closed. Fast and slow drawing read the same.
-- **Small and standalone:** about 6 KB minified and gzipped, no dependencies and no DOM. It runs in browsers, workers, Node and anywhere else JavaScript does.
+- **Small and standalone:** about 7 KB minified and gzipped, no dependencies and no DOM. It runs in browsers, workers, Node and anywhere else JavaScript does.
 
 ## Install
 
@@ -119,6 +120,12 @@ type RecognizedShape =
       sweep: number; // degrees it turns through: positive clockwise on screen
     }
   | {
+      kind: "elbow" | "elbow-arrow";
+      start: Point;
+      corners: Point[]; // one to four, in order
+      end: Point;
+    }
+  | {
       kind: "polygon";
       name: "triangle" | "parallelogram" | "trapezoid" | "quadrilateral" | "pentagon" | "hexagon";
       points: Point[]; // clockwise on screen, from the top
@@ -144,6 +151,8 @@ type ShapeName =
   | "arrow"
   | "arc"
   | "curved-arrow"
+  | "elbow"
+  | "elbow-arrow"
   | "rectangle"
   | "ellipse"
   | "diamond"
@@ -155,7 +164,7 @@ type ShapeName =
   | "hexagon";
 ```
 
-For an arrow or a curved arrow, `end` is the tip its head was drawn at. An ellipse drawn nearly round is a circle: as wide as it is tall, and level. A diamond stands on a corner: its corners are the middles of its box's sides. A rectangle or a diamond is a box, never a polygon: a four-cornered polygon is a parallelogram when both pairs of its opposite sides run parallel, a trapezoid when one pair does, and a quadrilateral otherwise.
+For an arrow, a curved arrow or an elbow arrow, `end` is the tip its head was drawn at. An elbow's runs are exactly level and upright by turns, from `start` through each corner to `end`, along the middle of where each was drawn. An ellipse drawn nearly round is a circle: as wide as it is tall, and level. A diamond stands on a corner: its corners are the middles of its box's sides. A rectangle or a diamond is a box, never a polygon: a four-cornered polygon is a parallelogram when both pairs of its opposite sides run parallel, a trapezoid when one pair does, and a quadrilateral otherwise.
 
 A polygon is tidied as a box is squared up. One drawn nearly regular is made regular, a triangle's nearly square corner square, nearly parallel sides parallel, and two nearly equal sides equal, so an isosceles triangle or trapezoid comes out symmetric. A side within `levelSnap` of level or upright is made so. An uneven polygon keeps its corners where they were drawn.
 
@@ -198,7 +207,7 @@ SVG path data for the shape's outline, with an arrow's head.
 
 1. The stroke is evened out to 96 points along its length, so the speed it was drawn at doesn't matter.
 2. It's **closed** when its end comes back near its start: within a fifth of its size, over the last third of the stroke, so an overshoot counts.
-3. An **open** stroke is a line when the run to its farthest point stays straight, and an arrow when a short head follows that points back along the shaft. Otherwise it's an arc when it stays close to a circle, turning one way, and a curved arrow when a head follows.
+3. An **open** stroke is a line when the run to its farthest point stays straight, and an arrow when a short head follows that points back along the shaft. Otherwise it's an elbow when it runs level and upright by turns, each run straight and each turn close to the corner where the runs meet, and an elbow arrow when a head follows its last run. Otherwise it's an arc when it stays close to a circle, turning one way, and a curved arrow when a head follows.
 4. A **closed** stroke is measured against a rectangle and an ellipse in the smallest box that holds it, and a diamond along its longest diagonal. The outline it strays from least wins, if it strays little enough. When a square fits both as a rectangle and as a diamond, the one that sits level was meant.
 5. It's also measured against a **polygon** through the corners it turns sharply at. Each side is the straight line nearest the stroke between two corners, and each corner is where two sides meet, so a corner drawn rounded comes out sharp. The polygon wins when it fits clearly better than the ellipse and the boxes, and when four corners don't make a box.
 
@@ -206,6 +215,7 @@ Gesture recognizers such as $1 and $P compare a stroke with templates you give t
 
 ## Limits
 
+- Elbows run level and upright, each run within 20 degrees of it, and turn at most four times: one drawn turned stays ink.
 - Polygons up to six corners, concave ones too, and arcs of a circle. A shape with more corners comes back an ellipse when it's nearly round, the polygon its sharp corners make when the rest are shallow, and `null` otherwise, as stars, waves, spirals and handwriting do.
 - One stroke at a time: a box drawn in four strokes isn't one shape.
 - Sizes are in the units of the points you give it. Scale `minSize` if yours aren't pixels.

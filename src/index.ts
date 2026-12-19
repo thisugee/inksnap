@@ -1,7 +1,7 @@
 /**
- * inksnap: what a hand-drawn stroke was meant to be. Open strokes can be a line, an arrow, an arc or
- * a curved arrow; closed ones a rectangle, an ellipse, a diamond, or a polygon of three to six
- * corners. A stroke that matches none of them well gives null, so it can stay as ink: a wrong guess
+ * inksnap: what a hand-drawn stroke was meant to be. Open strokes can be a line, an arrow, an arc, a
+ * curved arrow, an elbow or an elbow arrow; closed ones a rectangle, an ellipse, a diamond, or a
+ * polygon of three to six corners. A stroke that matches none of them well gives null, so it can stay as ink: a wrong guess
  * is worse than none.
  *
  * It works on the stroke's geometry alone (no templates, no model): the stroke is evened out to a
@@ -84,16 +84,30 @@ export interface RecognizedPolygon {
   center: Point;
 }
 
-export type RecognizedShape = RecognizedLine | RecognizedCurve | RecognizedBox | RecognizedPolygon;
+/**
+ * A path of level and upright runs turning square at each corner, as a diagram's elbow connector
+ * takes: from `start` through `corners`, one to four of them in order, to `end`. For an elbow arrow,
+ * `end` is the tip its head was drawn at.
+ */
+export interface RecognizedElbow {
+  kind: "elbow" | "elbow-arrow";
+  start: Point;
+  corners: Point[];
+  end: Point;
+}
+
+export type RecognizedShape = RecognizedLine | RecognizedCurve | RecognizedElbow | RecognizedBox | RecognizedPolygon;
 
 /** The shapes a stroke can be recognized as. */
-export type ShapeName = "line" | "arrow" | "arc" | "curved-arrow" | BoxGeometry | PolygonName;
+export type ShapeName = "line" | "arrow" | "arc" | "curved-arrow" | "elbow" | "elbow-arrow" | BoxGeometry | PolygonName;
 
 const ALL_SHAPES: readonly ShapeName[] = [
   "line",
   "arrow",
   "arc",
   "curved-arrow",
+  "elbow",
+  "elbow-arrow",
   "rectangle",
   "ellipse",
   "diamond",
@@ -159,6 +173,20 @@ const ARC_FIT = 0.03;
 const ARC_WORST = 0.08;
 /** The most an arc may turn through, in degrees: further round, it's an unclosed ellipse. */
 const MAX_SWEEP = 320;
+/** How far, in degrees, an elbow's run may lean off level or upright. */
+const ELBOW_LEAN = 20;
+/** The most corners an elbow turns at: more is a staircase or handwriting. */
+const MAX_ELBOW_CORNERS = 4;
+/** The shortest an elbow's run may be, as a share of the stroke's length. */
+const ELBOW_RUN = 0.06;
+/**
+ * How close, as shares of the shorter of its two runs, the stroke comes to an elbow's corner as it
+ * turns there (a corner cut across is no corner), and the farthest it strays from it.
+ */
+const CORNER_CUT = 0.2;
+const CORNER_REACH = 0.5;
+/** Neighbors on each side a point's heading is measured across, of the 96 points, to tell an elbow's runs. */
+const ELBOW_SPAN = 3;
 
 /** The shape a stroke was drawn as, or null when it isn't clearly one. */
 export function recognizeStroke(points: StrokeInput, options: RecognizeOptions = {}): RecognizedShape | null {
@@ -257,9 +285,9 @@ function isClosed(samples: readonly Point[], diagonal: number): boolean {
 
 // Open strokes
 
-/** A straight line or arrow, or else an arc or a curved arrow. */
-function recognizeOpen(samples: readonly Point[]): RecognizedLine | RecognizedCurve | null {
-  return recognizeStraight(samples) ?? recognizeCurved(samples);
+/** A straight line or arrow, else an elbow or an elbow arrow, else an arc or a curved arrow. */
+function recognizeOpen(samples: readonly Point[]): RecognizedLine | RecognizedElbow | RecognizedCurve | null {
+  return recognizeStraight(samples) ?? recognizeElbow(samples) ?? recognizeCurved(samples);
 }
 
 /**
@@ -302,6 +330,132 @@ function distanceToLine(point: Point, a: Point, b: Point): number {
   const length = distance(a, b);
   if (length === 0) return distance(point, a);
   return Math.abs((b.x - a.x) * (a.y - point.y) - (a.x - point.x) * (b.y - a.y)) / length;
+}
+
+/** Points `from` to `to` of a stroke, heading upright or level. */
+interface Stretch {
+  from: number;
+  to: number;
+  upright: boolean;
+}
+
+/**
+ * A run of an elbow, made square: upright or level, at `offset` across (its x when upright, its y
+ * when level), heading `way` along it, drawn from point `from` to point `to`.
+ */
+interface ElbowRun extends Stretch {
+  offset: number;
+  way: 1 | -1;
+}
+
+/**
+ * An elbow when the stroke runs level and upright by turns, with one to four corners between. An
+ * elbow arrow when its last run ends in a head, as a straight arrow's does. Each run is made exactly
+ * level or upright along the middle of where it was drawn, and the corners are where the runs meet,
+ * so a corner drawn rounded comes out square.
+ */
+function recognizeElbow(samples: readonly Point[]): RecognizedElbow | null {
+  const stretches = levelAndUpright(samples);
+  // The last run, with its head, is the longest stretch to the end that reads as a line or an
+  // arrow: from a later one it would be only a barb. It's read from the middle of the turn before it
+  let lastIndex = 1;
+  let last: RecognizedLine | null = null;
+  for (; lastIndex < stretches.length && !last; lastIndex++) {
+    const { from } = stretches[lastIndex]!;
+    const middle = Math.round((stretches[lastIndex - 1]!.to + from) / 2);
+    last = recognizeStraight([samples[middle]!, ...samples.slice(from)]);
+  }
+  if (!last) return null;
+  const tip = samples.indexOf(last.end);
+  const length = pathLength(samples.slice(0, tip + 1));
+  // It starts on its first run, give or take where the pen landed
+  if (pathLength(samples.slice(0, stretches[0]!.from + 1)) > length * ELBOW_RUN) return null;
+  const parts = stretches.slice(0, lastIndex);
+  parts[parts.length - 1] = { ...parts.at(-1)!, to: tip };
+  const runs: ElbowRun[] = [];
+  for (const part of parts) {
+    let run = elbowRun(samples, part.from, part.to);
+    const previous = runs.at(-1);
+    if (run && previous?.upright === run.upright) {
+      // Runs the same way round with a wobble between are one, and going back the way it came is no elbow
+      if (previous.way !== run.way) return null;
+      run = elbowRun(samples, previous.from, run.to);
+      runs.pop();
+    }
+    if (!run) return null;
+    runs.push(run);
+  }
+  if (runs.length < 2 || runs.length > MAX_ELBOW_CORNERS + 1) return null;
+  const onRun = (run: ElbowRun, point: Point) =>
+    run.upright ? { x: run.offset, y: point.y } : { x: point.x, y: run.offset };
+  const meet = (a: ElbowRun, b: ElbowRun) => (a.upright ? { x: a.offset, y: b.offset } : { x: b.offset, y: a.offset });
+  const points = [
+    onRun(runs[0]!, samples[0]!),
+    ...runs.slice(1).map((run, i) => meet(runs[i]!, run)),
+    onRun(runs.at(-1)!, samples[tip]!),
+  ];
+  // Each run, made square, still goes the way it was drawn, and far enough to be one
+  const lengths = runs.map(({ upright, way }, i) =>
+    upright ? (points[i + 1]!.y - points[i]!.y) * way : (points[i + 1]!.x - points[i]!.x) * way
+  );
+  if (lengths.some(along => along < length * ELBOW_RUN)) return null;
+  // Each corner is where the stroke turned: not off past a diagonal drawn across it, and with
+  // nothing drawn far from it on the way round
+  for (let i = 1; i < runs.length; i++) {
+    const shorter = Math.min(lengths[i - 1]!, lengths[i]!);
+    const turn = samples.slice(runs[i - 1]!.to, runs[i]!.from + 1).map(point => distance(point, points[i]!));
+    if (Math.min(...turn) > shorter * CORNER_CUT || Math.max(...turn) > shorter * CORNER_REACH) return null;
+  }
+  return {
+    kind: last.kind === "arrow" ? "elbow-arrow" : "elbow",
+    start: points[0]!,
+    corners: points.slice(1, -1),
+    end: points.at(-1)!,
+  };
+}
+
+/**
+ * The stretches of the stroke heading level or upright, in order. A point's heading is taken from
+ * `ELBOW_SPAN` points before it to as many after, and a stretch of fewer than three points is a
+ * wobble, not a run.
+ */
+function levelAndUpright(samples: readonly Point[]): Stretch[] {
+  const stretches: Stretch[] = [];
+  let current: Stretch | null = null;
+  for (let i = 0; i <= samples.length; i++) {
+    let upright: boolean | null = null;
+    if (i < samples.length) {
+      const before = samples[Math.max(0, i - ELBOW_SPAN)]!;
+      const after = samples[Math.min(samples.length - 1, i + ELBOW_SPAN)]!;
+      const lean = lineAngle(minus(after, before), { x: 1, y: 0 });
+      upright = lean >= 90 - ELBOW_LEAN ? true : lean <= ELBOW_LEAN ? false : null;
+    }
+    if (current && current.upright === upright) {
+      current.to = i;
+      continue;
+    }
+    if (current && current.to - current.from >= 2) stretches.push(current);
+    current = upright === null ? null : { from: i, to: i, upright };
+  }
+  return stretches;
+}
+
+/**
+ * Points `from` to `to` as an elbow's run, or null when they bow or lean too far off level or
+ * upright to be one.
+ */
+function elbowRun(samples: readonly Point[], from: number, to: number): ElbowRun | null {
+  const points = samples.slice(from, to + 1);
+  if (points.length < 2) return null;
+  const line = fitLine(points);
+  const lean = lineAngle(line.direction, { x: 1, y: 0 });
+  const upright = lean > 45;
+  if ((upright ? 90 - lean : lean) > ELBOW_LEAN) return null;
+  const across = { x: line.point.x + line.direction.x, y: line.point.y + line.direction.y };
+  const bow = Math.max(...points.map(point => distanceToLine(point, line.point, across)));
+  if (bow > Math.max(4, distance(samples[from]!, samples[to]!) * STRAIGHT)) return null;
+  const moved = upright ? samples[to]!.y - samples[from]!.y : samples[to]!.x - samples[from]!.x;
+  return { from, to, upright, offset: upright ? line.point.x : line.point.y, way: moved < 0 ? -1 : 1 };
 }
 
 /**
@@ -1186,6 +1340,14 @@ export function shapePath(shape: RecognizedShape, options: ShapePathOptions = {}
     if (shape.kind === "arc") return curve;
     const way = arcTangent(shape, end);
     return `${curve}${head(end, { x: -way.x, y: -way.y }, (radius * Math.abs(sweep) * Math.PI) / 180)}`;
+  }
+  if (shape.kind === "elbow" || shape.kind === "elbow-arrow") {
+    const { start, corners, end } = shape;
+    const path = `M${[start, ...corners, end].map(at).join("L")}`;
+    const from = corners.at(-1) ?? start;
+    const length = distance(from, end);
+    if (shape.kind === "elbow" || length === 0) return path;
+    return `${path}${head(end, { x: (from.x - end.x) / length, y: (from.y - end.y) / length }, length)}`;
   }
   if (shape.kind !== "box") {
     const { start, end } = shape;

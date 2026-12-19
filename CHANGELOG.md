@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `recognizeStroke` finds elbows and elbow arrows: an open stroke that runs level and upright by turns, at one to four corners, comes back as `{ kind: "elbow" | "elbow-arrow", start, corners, end }` with exactly level and upright runs and square corners, even ones drawn rounded. An elbow arrow's head is drawn as a straight arrow's is. `shapePath` draws them, and `shapes` takes `"elbow"` and `"elbow-arrow"`.
+- `RecognizedShape` and `ShapeName` have the elbow's kinds, so code that switches over every kind needs a case for them. Pass `shapes` without them to leave elbows as ink.
+
 ## 0.1.0
 
 First release.
