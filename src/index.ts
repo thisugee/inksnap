@@ -25,6 +25,8 @@ export interface RecognizedLine {
   start: Point;
   /** The line's far end: for an arrow, the tip its head was drawn at. */
   end: Point;
+  /** Set when an arrow has a head at its start too. */
+  startHead?: true;
 }
 
 export type BoxGeometry = "rectangle" | "ellipse" | "diamond";
@@ -59,6 +61,8 @@ export interface RecognizedCurve {
   center: Point;
   radius: number;
   sweep: number;
+  /** Set when a curved arrow has a head at its start too. */
+  startHead?: true;
 }
 
 /**
@@ -94,6 +98,8 @@ export interface RecognizedElbow {
   start: Point;
   corners: Point[];
   end: Point;
+  /** Set when an elbow arrow has a head at its start too. */
+  startHead?: true;
 }
 
 export type RecognizedShape = RecognizedLine | RecognizedCurve | RecognizedElbow | RecognizedBox | RecognizedPolygon;
@@ -185,6 +191,12 @@ const ELBOW_RUN = 0.06;
  */
 const CORNER_CUT = 0.2;
 const CORNER_REACH = 0.5;
+/** Where a head at the start ends at the latest, as a share of the stroke: the shaft and any head at its end follow. */
+const START_HEAD = 0.45;
+/** The most, in degrees, a head's barb at the start may lean off the shaft. */
+const START_BARB_LEAN = 60;
+/** The least, in degrees, it leans off the shaft: closer, it's a stroke of a letter, as in a narrow N. */
+const START_BARB_SPREAD = 15;
 /** Neighbors on each side a point's heading is measured across, of the 96 points, to tell an elbow's runs. */
 const ELBOW_SPAN = 3;
 
@@ -285,9 +297,77 @@ function isClosed(samples: readonly Point[], diagonal: number): boolean {
 
 // Open strokes
 
+type OpenShape = RecognizedLine | RecognizedElbow | RecognizedCurve;
+
+/** An arrow with a head at its start, or else what the whole stroke is as a shaft with a head at its end or none. */
+function recognizeOpen(samples: readonly Point[]): OpenShape | null {
+  return recognizeStartHead(samples) ?? recognizeShaft(samples);
+}
+
 /** A straight line or arrow, else an elbow or an elbow arrow, else an arc or a curved arrow. */
-function recognizeOpen(samples: readonly Point[]): RecognizedLine | RecognizedElbow | RecognizedCurve | null {
+function recognizeShaft(samples: readonly Point[]): OpenShape | null {
   return recognizeStraight(samples) ?? recognizeElbow(samples) ?? recognizeCurved(samples);
+}
+
+/**
+ * An arrow whose stroke begins with a head: one barb or both drawn to the tip, then the shaft from
+ * there. With a head at its end too, it has `startHead`. With none, it's turned round to end at its
+ * head, and the head must have both barbs: one short stroke and a long one is a 1 or a check mark.
+ */
+function recognizeStartHead(samples: readonly Point[]): OpenShape | null {
+  const tipIndex = startHeadEnd(samples);
+  if (tipIndex === 0) return null;
+  const shape = recognizeShaft(samples.slice(tipIndex));
+  if (!shape) return null;
+  const tip = shape.start;
+  const way = startWay(shape);
+  const length = distance(tip, shape.kind === "elbow" || shape.kind === "elbow-arrow" ? shape.corners[0]! : shape.end);
+  const head = samples.slice(0, tipIndex);
+  const barb = farthestFrom(tip, head);
+  const reach = distance(barb, tip);
+  if (reach < length * 0.06 || reach > length * 0.35) return null;
+  const along = (barb.x - tip.x) * way.x + (barb.y - tip.y) * way.y;
+  if (along < reach * Math.cos((START_BARB_LEAN * Math.PI) / 180)) return null;
+  // How far the head reaches either side of the shaft
+  const aside = head.map(point => (point.y - tip.y) * way.x - (point.x - tip.x) * way.y);
+  const spread = reach * Math.sin((START_BARB_SPREAD * Math.PI) / 180);
+  const left = Math.min(...aside) <= -spread;
+  const right = Math.max(...aside) >= spread;
+  if (shape.kind === "arrow" || shape.kind === "elbow-arrow" || shape.kind === "curved-arrow") {
+    return left || right ? { ...shape, startHead: true } : null;
+  }
+  if (!left || !right) return null;
+  const turned = { start: shape.end, end: shape.start };
+  if (shape.kind === "arc") return { ...shape, ...turned, kind: "curved-arrow", sweep: -shape.sweep };
+  if (shape.kind === "elbow") return { ...turned, kind: "elbow-arrow", corners: [...shape.corners].reverse() };
+  return { ...turned, kind: "arrow" };
+}
+
+/** Where a head at the start gives way to the shaft: the last sharp turn in the stroke's first part, or 0 when there's none. */
+function startHeadEnd(samples: readonly Point[]): number {
+  for (let i = Math.floor(samples.length * START_HEAD); i > 0; i--) {
+    let turn = turnAt(samples, i, 3, false);
+    if (turn < 100) continue;
+    // On to where it turns most
+    for (let before = turnAt(samples, i - 1, 3, false); i > 1 && before > turn; i--) {
+      turn = before;
+      before = turnAt(samples, i - 2, 3, false);
+    }
+    return i;
+  }
+  return 0;
+}
+
+/** The way an open shape leaves its start, as a unit vector. */
+function startWay(shape: OpenShape): Point {
+  if (shape.kind === "arc" || shape.kind === "curved-arrow") return arcTangent(shape, shape.start);
+  const next = shape.kind === "elbow" || shape.kind === "elbow-arrow" ? shape.corners[0]! : shape.end;
+  const length = distance(shape.start, next) || 1;
+  return { x: (next.x - shape.start.x) / length, y: (next.y - shape.start.y) / length };
+}
+
+function farthestFrom(origin: Point, points: readonly Point[]): Point {
+  return points.reduce((far, point) => (distance(point, origin) > distance(far, origin) ? point : far));
 }
 
 /**
@@ -319,7 +399,7 @@ function recognizeStraight(samples: readonly Point[]): RecognizedLine | null {
   if (reach < shaft * 0.06) return { kind: "line", start, end: tip };
   if (reach > shaft * 0.35 || shaft < reach * 2) return null;
   // The head points back along the shaft: its farthest point lies behind the tip, not beside it
-  const barb = head.reduce((far, point) => (distance(point, tip) > distance(far, tip) ? point : far));
+  const barb = farthestFrom(tip, head);
   const back = { x: (start.x - tip.x) / shaft, y: (start.y - tip.y) / shaft };
   const cosine = ((barb.x - tip.x) * back.x + (barb.y - tip.y) * back.y) / reach;
   if (cosine < Math.cos((75 * Math.PI) / 180)) return null;
@@ -477,7 +557,7 @@ function recognizeCurved(samples: readonly Point[]): RecognizedCurve | null {
 function hasHead(arc: Arc, head: readonly Point[]): boolean {
   const tip = arc.end;
   const chord = distance(arc.start, arc.end);
-  const barb = head.reduce((far, point) => (distance(point, tip) > distance(far, tip) ? point : far));
+  const barb = farthestFrom(tip, head);
   const reach = distance(barb, tip);
   if (reach < chord * 0.03 || reach > chord * 0.35) return false;
   const way = arcTangent(arc, tip);
@@ -1323,7 +1403,7 @@ export interface ShapePathOptions {
   headLength?: number;
 }
 
-/** SVG path data (`d`) for a recognized shape's outline: its shaft and head for an arrow. */
+/** SVG path data (`d`) for a recognized shape's outline: its shaft and heads for an arrow. */
 export function shapePath(shape: RecognizedShape, options: ShapePathOptions = {}): string {
   const at = (point: Point) => `${round(point.x)} ${round(point.y)}`;
   // An open head at `end`, its wings back along `back` (a unit vector)
@@ -1332,6 +1412,8 @@ export function shapePath(shape: RecognizedShape, options: ShapePathOptions = {}
     const wing = (degrees: number) => rotatePoint(end.x + back.x * size, end.y + back.y * size, end.x, end.y, degrees);
     return `M${at(wing(30))}L${at(end)}L${at(wing(-30))}`;
   };
+  const startHead = (arrow: OpenShape, length: number) =>
+    arrow.startHead ? head(arrow.start, startWay(arrow), length) : "";
   if (shape.kind === "polygon") return `M${shape.points.map(at).join("L")}Z`;
   if (shape.kind === "arc" || shape.kind === "curved-arrow") {
     const { start, end, radius, sweep } = shape;
@@ -1339,7 +1421,8 @@ export function shapePath(shape: RecognizedShape, options: ShapePathOptions = {}
     const curve = `M${at(start)}A${round(radius)} ${round(radius)} 0 ${large} ${sweep > 0 ? 1 : 0} ${at(end)}`;
     if (shape.kind === "arc") return curve;
     const way = arcTangent(shape, end);
-    return `${curve}${head(end, { x: -way.x, y: -way.y }, (radius * Math.abs(sweep) * Math.PI) / 180)}`;
+    const length = (radius * Math.abs(sweep) * Math.PI) / 180;
+    return `${curve}${head(end, { x: -way.x, y: -way.y }, length)}${startHead(shape, length)}`;
   }
   if (shape.kind === "elbow" || shape.kind === "elbow-arrow") {
     const { start, corners, end } = shape;
@@ -1347,7 +1430,8 @@ export function shapePath(shape: RecognizedShape, options: ShapePathOptions = {}
     const from = corners.at(-1) ?? start;
     const length = distance(from, end);
     if (shape.kind === "elbow" || length === 0) return path;
-    return `${path}${head(end, { x: (from.x - end.x) / length, y: (from.y - end.y) / length }, length)}`;
+    const atEnd = head(end, { x: (from.x - end.x) / length, y: (from.y - end.y) / length }, length);
+    return `${path}${atEnd}${startHead(shape, distance(start, corners[0] ?? end))}`;
   }
   if (shape.kind !== "box") {
     const { start, end } = shape;
@@ -1355,7 +1439,8 @@ export function shapePath(shape: RecognizedShape, options: ShapePathOptions = {}
     if (shape.kind === "line") return shaft;
     const length = distance(start, end);
     if (length === 0) return shaft;
-    return `${shaft}${head(end, { x: (start.x - end.x) / length, y: (start.y - end.y) / length }, length)}`;
+    const atEnd = head(end, { x: (start.x - end.x) / length, y: (start.y - end.y) / length }, length);
+    return `${shaft}${atEnd}${startHead(shape, length)}`;
   }
   const { x, y, width, height, rotation } = shape;
   const turned = (px: number, py: number) => rotatePoint(x + px, y + py, x, y, rotation);

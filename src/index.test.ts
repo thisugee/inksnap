@@ -635,6 +635,111 @@ describe("elbows and elbow arrows", () => {
   });
 });
 
+/** A head at `tip` of a shaft that leaves it toward `toward`: barb, tip, barb, or one barb and the tip. */
+function headAt(tip: Point, toward: Point, barbs: 1 | 2 = 2, size = 28): Point[] {
+  const length = Math.hypot(toward.x - tip.x, toward.y - tip.y);
+  const back = { x: tip.x + ((toward.x - tip.x) / length) * size, y: tip.y + ((toward.y - tip.y) / length) * size };
+  const barb = (degrees: number) => rotatePoint(back.x, back.y, tip.x, tip.y, degrees);
+  return barbs === 2 ? [barb(32), tip, barb(-32)] : [barb(32)];
+}
+
+describe("arrows with a head at the start", () => {
+  const a = { x: 100, y: 200 };
+  const b = { x: 400, y: 220 };
+
+  it("finds a straight arrow with a head at both ends, of two barbs or one", () => {
+    for (const barbs of [1, 2] as const) {
+      const found = recognizeStroke(trace([...headAt(a, b, barbs), a, b, ...headAt(b, a, barbs)]));
+      expect(found).toMatchObject({ kind: "arrow", startHead: true });
+      if (found?.kind !== "arrow") return;
+      expectNear(found.start, a.x, a.y, 8);
+      expectNear(found.end, b.x, b.y, 8);
+    }
+  });
+
+  it("finds an elbow arrow with a head at both ends", () => {
+    const corner = { x: 340, y: 100 };
+    const start = { x: 100, y: 100 };
+    const end = { x: 340, y: 300 };
+    const found = recognizeStroke(trace([...headAt(start, corner), start, corner, end, ...headAt(end, corner)]));
+    const elbow = asElbow(found, "elbow-arrow");
+    expect(elbow.startHead).toBe(true);
+    expectNear(elbow.start, start.x, start.y, 8);
+    expect(elbow.corners).toHaveLength(1);
+    expectNear(elbow.end, end.x, end.y, 8);
+  });
+
+  it("finds a curved arrow with a head at both ends", () => {
+    const shaft = arcPoints(200, 300, 160, 200, 340);
+    const [start, end] = [shaft[0]!, shaft.at(-1)!];
+    const found = recognizeStroke(
+      trace([...headAt(start, shaft[3]!), ...shaft, ...headAt(end, shaft.at(-4)!)], { step: 3, wobble: 1 })
+    );
+    expect(found).toMatchObject({ kind: "curved-arrow", startHead: true });
+    const arrow = found as RecognizedCurve;
+    expectNear(arrow.start, start.x, start.y, 8);
+    expectNear(arrow.end, end.x, end.y, 8);
+  });
+
+  it("turns an arrow with a head at its start only round, to end at its head", () => {
+    const straight = recognizeStroke(trace([...headAt(a, b), a, b]));
+    expect(straight?.kind).toBe("arrow");
+    if (straight?.kind !== "arrow") return;
+    expect(straight.startHead).toBeUndefined();
+    expectNear(straight.start, b.x, b.y, 8);
+    expectNear(straight.end, a.x, a.y, 8);
+
+    const corners = [
+      { x: 100, y: 100 },
+      { x: 240, y: 100 },
+      { x: 240, y: 220 },
+      { x: 400, y: 220 },
+    ];
+    const elbow = asElbow(recognizeStroke(trace([...headAt(corners[0]!, corners[1]!), ...corners])), "elbow-arrow");
+    expectNear(elbow.end, 100, 100, 8);
+    expectNear(elbow.corners[0]!, 240, 220, 8);
+    expectNear(elbow.corners[1]!, 240, 100, 8);
+
+    const shaft = arcPoints(200, 300, 160, 200, 340);
+    const curve = recognizeStroke(trace([...headAt(shaft[0]!, shaft[3]!), ...shaft], { step: 3, wobble: 1 }));
+    expect(curve?.kind).toBe("curved-arrow");
+    // Drawn clockwise, so from its other end it runs anticlockwise
+    expect((curve as RecognizedCurve).sweep).toBeLessThan(0);
+    expectNear((curve as RecognizedCurve).end, shaft[0]!.x, shaft[0]!.y, 8);
+  });
+
+  it("leaves startHead out of an arrow with a head at its end only", () => {
+    const found = recognizeStroke(trace([a, b, ...headAt(b, a)]));
+    expect(found?.kind).toBe("arrow");
+    expect(found).not.toHaveProperty("startHead");
+  });
+
+  it("leaves a narrow N alone, its short strokes too close to the long one to be barbs", () => {
+    const narrow = trace([
+      { x: 100, y: 160 },
+      { x: 100, y: 100 },
+      { x: 136, y: 280 },
+      { x: 136, y: 220 },
+    ]);
+    expect(recognizeStroke(narrow)).toBeNull();
+  });
+
+  it("doesn't take a single short stroke before a line for a head, as in a 1 or a check mark", () => {
+    const one = trace([
+      { x: 100, y: 150 },
+      { x: 140, y: 100 },
+      { x: 140, y: 300 },
+    ]);
+    expect(recognizeStroke(one)?.kind).not.toBe("arrow");
+    const check = trace([
+      { x: 100, y: 160 },
+      { x: 130, y: 210 },
+      { x: 230, y: 20 },
+    ]);
+    expect(recognizeStroke(check)?.kind).not.toBe("arrow");
+  });
+});
+
 describe("fitOutline", () => {
   const hexagon = [
     { x: 0.25, y: 0 },
@@ -824,6 +929,17 @@ describe("shapePath", () => {
     expect(shapePath({ kind: "elbow", ...elbow })).toBe("M0 0L100 0L100 50");
     expect(shapePath({ kind: "elbow-arrow", ...elbow }, { headLength: 10 })).toBe(
       "M0 0L100 0L100 50M105 41.34L100 50L95 41.34"
+    );
+  });
+
+  it("draws the head at an arrow's start, along the way it leaves", () => {
+    const line = { start: { x: 0, y: 0 }, end: { x: 100, y: 0 } };
+    expect(shapePath({ kind: "arrow", ...line, startHead: true }, { headLength: 10 })).toBe(
+      "M0 0L100 0M91.34 -5L100 0L91.34 5M8.66 5L0 0L8.66 -5"
+    );
+    const elbow = { start: { x: 0, y: 0 }, corners: [{ x: 100, y: 0 }], end: { x: 100, y: 50 } };
+    expect(shapePath({ kind: "elbow-arrow", ...elbow, startHead: true }, { headLength: 10 })).toBe(
+      "M0 0L100 0L100 50M105 41.34L100 50L95 41.34M8.66 5L0 0L8.66 -5"
     );
   });
 });
