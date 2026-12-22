@@ -102,15 +102,15 @@ function describe(shape: RecognizedShape): string {
     case "line":
       return "a line";
     case "arrow":
-      return "an arrow";
+      return `an arrow${heads(shape)}`;
     case "arc":
       return `an arc of ${Math.round(Math.abs(shape.sweep))}°`;
     case "curved-arrow":
-      return `a curved arrow of ${Math.round(Math.abs(shape.sweep))}°`;
+      return `a curved arrow of ${Math.round(Math.abs(shape.sweep))}°${heads(shape)}`;
     case "elbow":
     case "elbow-arrow": {
       const corners = shape.corners.length === 1 ? "one corner" : `${shape.corners.length} corners`;
-      return `${shape.kind === "elbow" ? "an elbow" : "an elbow arrow"} with ${corners}`;
+      return `${shape.kind === "elbow" ? "an elbow" : "an elbow arrow"} with ${corners}${heads(shape)}`;
     }
     case "polygon":
       return `a ${shape.name}`;
@@ -120,6 +120,10 @@ function describe(shape: RecognizedShape): string {
       return `${name}, ${Math.round(shape.width)} × ${Math.round(shape.height)}${turn}`;
     }
   }
+}
+
+function heads(shape: { startHead?: true }): string {
+  return shape.startHead ? ", with a head at both ends" : "";
 }
 
 function drawInk() {
