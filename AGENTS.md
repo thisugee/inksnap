@@ -1,6 +1,6 @@
 # Agent instructions
 
-inksnap recognizes the shape a hand-drawn stroke was meant to be (a line, an arrow, an arc, a curved arrow, a rectangle, an ellipse, a diamond or a polygon of three to six corners) and gives it back as clean geometry to snap to, or returns `null` so it stays ink. One file of source, `src/index.ts`, published to npm as `inksnap`.
+inksnap recognizes the shape a hand-drawn stroke was meant to be (a line, an arrow, an arc, a curved arrow, an elbow, an elbow arrow, a rectangle, an ellipse, a diamond or a polygon of three to six corners) and gives it back as clean geometry to snap to, or returns `null` so it stays ink. One file of source, `src/index.ts`, published to npm as `inksnap`.
 
 ## Commands
 
@@ -22,7 +22,7 @@ Run `pnpm typecheck`, `pnpm test` and `pnpm format:check` before calling a chang
 - **A wrong guess is worse than none.** When a change makes more strokes snap, it must not make clear non-shapes (zigzags, handwriting, scribbles) snap. Every threshold change needs a test of a stroke that should snap and one that shouldn't.
 - **Bug reports come with points.** The demo's **Copy stroke** button copies a stroke as JSON. A fix for a reported stroke adds that stroke to the tests.
 - **The public API is what `src/index.ts` exports**: `recognizeStroke`, `shapeName`, `fitOutline`, `shapePath` and their types. Changing a result's shape or an option's meaning is a breaking change. Keep the README's API section and `CHANGELOG.md` in step with it.
-- **Size matters.** It is about 6 KB minified and gzipped. Say in the pull request if a change grows it noticeably.
+- **Size matters.** It is about 7 KB minified and gzipped. Say in the pull request if a change grows it noticeably.
 
 ## Releasing
 

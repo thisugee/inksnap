@@ -6,6 +6,7 @@ import {
   shapePath,
   type RecognizedBox,
   type RecognizedCurve,
+  type RecognizedElbow,
   type RecognizedPolygon,
 } from "./index";
 
@@ -437,6 +438,203 @@ describe("arcs and curved arrows", () => {
   });
 });
 
+function asElbow(found: ReturnType<typeof recognizeStroke>, kind: RecognizedElbow["kind"]): RecognizedElbow {
+  expect(found?.kind).toBe(kind);
+  return found as RecognizedElbow;
+}
+
+function expectNear(point: Point, x: number, y: number, tolerance = 6) {
+  expect(Math.hypot(point.x - x, point.y - y)).toBeLessThan(tolerance);
+}
+
+/** The elbow's runs, from its start through each corner to its end. */
+function runs(elbow: RecognizedElbow): Point[] {
+  return sides([elbow.start, ...elbow.corners, elbow.end]).slice(0, -1);
+}
+
+describe("elbows and elbow arrows", () => {
+  it("finds an elbow in a stroke that runs level, then turns square to run upright", () => {
+    const elbow = asElbow(
+      recognizeStroke(
+        trace([
+          { x: 100, y: 100 },
+          { x: 300, y: 100 },
+          { x: 300, y: 260 },
+        ])
+      ),
+      "elbow"
+    );
+    expectNear(elbow.start, 100, 100);
+    expect(elbow.corners).toHaveLength(1);
+    expectNear(elbow.corners[0]!, 300, 100);
+    expectNear(elbow.end, 300, 260);
+  });
+
+  it("makes each run exactly level or upright", () => {
+    const elbow = asElbow(
+      recognizeStroke(
+        trace([
+          { x: 100, y: 100 },
+          { x: 260, y: 112 },
+          { x: 248, y: 220 },
+          { x: 420, y: 230 },
+        ])
+      ),
+      "elbow"
+    );
+    expect(elbow.corners).toHaveLength(2);
+    for (const run of runs(elbow)) expect(Math.min(Math.abs(run.x), Math.abs(run.y))).toBeLessThan(0.01);
+  });
+
+  it("finds an elbow arrow whose head is drawn back along its last run", () => {
+    const elbow = asElbow(
+      recognizeStroke(
+        trace([
+          { x: 100, y: 100 },
+          { x: 100, y: 240 },
+          { x: 320, y: 240 },
+          { x: 294, y: 222 },
+          { x: 320, y: 240 },
+          { x: 294, y: 258 },
+        ])
+      ),
+      "elbow-arrow"
+    );
+    expectNear(elbow.start, 100, 100);
+    expect(elbow.corners).toHaveLength(1);
+    expectNear(elbow.corners[0]!, 100, 240);
+    expectNear(elbow.end, 320, 240, 8);
+  });
+
+  it("finds an elbow arrow whose head is a single barb", () => {
+    const elbow = asElbow(
+      recognizeStroke(
+        trace([
+          { x: 400, y: 100 },
+          { x: 200, y: 100 },
+          { x: 200, y: 200 },
+          { x: 100, y: 200 },
+          { x: 124, y: 182 },
+        ])
+      ),
+      "elbow-arrow"
+    );
+    expect(elbow.corners).toHaveLength(2);
+    expectNear(elbow.end, 100, 200, 8);
+  });
+
+  it("squares a corner drawn rounded", () => {
+    const elbow = asElbow(
+      recognizeStroke(
+        trace([{ x: 100, y: 100 }, ...arcPoints(260, 140, 40, -90, 0), { x: 300, y: 300 }], { wobble: 1.5 })
+      ),
+      "elbow"
+    );
+    expect(elbow.corners).toHaveLength(1);
+    expectNear(elbow.corners[0]!, 300, 100);
+  });
+
+  it("leaves a corner cut across by a long diagonal alone, or one with a spike drawn out from it", () => {
+    const cut = trace([
+      { x: 100, y: 100 },
+      { x: 450, y: 100 },
+      { x: 500, y: 150 },
+      { x: 500, y: 260 },
+    ]);
+    expect(recognizeStroke(cut)).toBeNull();
+    const spike = trace([
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 380, y: 20 },
+      { x: 300, y: 100 },
+      { x: 300, y: 260 },
+    ]);
+    expect(recognizeStroke(spike)).toBeNull();
+  });
+
+  it("finds an elbow that turns back on itself, as a connector between two sides facing the same way", () => {
+    const elbow = asElbow(
+      recognizeStroke(
+        trace([
+          { x: 100, y: 100 },
+          { x: 300, y: 100 },
+          { x: 300, y: 260 },
+          { x: 120, y: 260 },
+        ])
+      ),
+      "elbow"
+    );
+    expect(elbow.corners).toHaveLength(2);
+  });
+
+  it("still takes a straight stroke for a line or an arrow, and a curve for an arc", () => {
+    expect(
+      recognizeStroke(
+        trace([
+          { x: 0, y: 0 },
+          { x: 300, y: 0 },
+        ])
+      )?.kind
+    ).toBe("line");
+    expect(
+      recognizeStroke(
+        trace([
+          { x: 0, y: 100 },
+          { x: 300, y: 100 },
+          { x: 270, y: 80 },
+          { x: 300, y: 100 },
+          { x: 270, y: 120 },
+        ])
+      )?.kind
+    ).toBe("arrow");
+    expect(recognizeStroke(trace(arcPoints(200, 200, 100, 0, 180)))?.kind).toBe("arc");
+  });
+
+  it("leaves a stroke whose runs aren't level and upright alone, such as a check mark or a V", () => {
+    const check = trace([
+      { x: 100, y: 160 },
+      { x: 150, y: 220 },
+      { x: 280, y: 60 },
+    ]);
+    expect(recognizeStroke(check)).toBeNull();
+    const turned = [
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 260 },
+    ].map(point => rotatePoint(point.x, point.y, 200, 180, 40));
+    expect(recognizeStroke(trace(turned))).toBeNull();
+  });
+
+  it("leaves a staircase of more than four corners alone", () => {
+    const stairs = Array.from({ length: 4 }, (_, i) => [
+      { x: 100 + i * 40, y: 100 + i * 40 },
+      { x: 140 + i * 40, y: 100 + i * 40 },
+    ]).flat();
+    expect(recognizeStroke(trace(stairs))).toBeNull();
+  });
+
+  it("leaves a stroke that doubles back along its own run alone", () => {
+    const back = trace([
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 220 },
+      { x: 300, y: 140 },
+    ]);
+    expect(recognizeStroke(back)).toBeNull();
+  });
+
+  it("names elbows for shapes, and leaves one out when it isn't asked for", () => {
+    const stroke = trace([
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 260 },
+    ]);
+    expect(shapeName(recognizeStroke(stroke)!)).toBe("elbow");
+    expect(recognizeStroke(stroke, { shapes: ["line", "arrow"] })).toBeNull();
+    expect(recognizeStroke(stroke, { shapes: ["elbow"] })?.kind).toBe("elbow");
+  });
+});
+
 describe("fitOutline", () => {
   const hexagon = [
     { x: 0.25, y: 0 },
@@ -618,6 +816,14 @@ describe("shapePath", () => {
     // Clockwise round the bottom, it ends heading up, so its head's wings point down
     expect(shapePath({ kind: "curved-arrow", ...arc }, { headLength: 10 })).toBe(
       "M100 0A100 100 0 0 1 -100 0M-105 8.66L-100 0L-95 8.66"
+    );
+  });
+
+  it("draws an elbow through its corners, and an elbow arrow's head along its last run", () => {
+    const elbow = { start: { x: 0, y: 0 }, corners: [{ x: 100, y: 0 }], end: { x: 100, y: 50 } };
+    expect(shapePath({ kind: "elbow", ...elbow })).toBe("M0 0L100 0L100 50");
+    expect(shapePath({ kind: "elbow-arrow", ...elbow }, { headLength: 10 })).toBe(
+      "M0 0L100 0L100 50M105 41.34L100 50L95 41.34"
     );
   });
 });
