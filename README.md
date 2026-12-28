@@ -11,7 +11,7 @@ Recognize the shape a hand-drawn stroke was meant to be (a line, an arrow, an ar
 - **Snap it, or just read it.** You get the shape's kind, place, size and turn, so it works for gestures and suggestions as well as snapping.
 - **Turned boxes.** A box drawn at an angle keeps its angle. One drawn a little crooked is squared up, and an ellipse drawn nearly round comes out a circle.
 - **Tidy polygons.** Triangles, parallelograms, trapezoids, pentagons and hexagons come out with sharp corners. One drawn nearly regular is made regular, a nearly square corner square, nearly parallel sides parallel.
-- **Arrows drawn in one go.** A straight, curved or elbowed run with a head drawn back from its tip, one barb or both, without lifting the pen.
+- **Arrows drawn in one go.** A straight, curved or elbowed run with a head drawn back from its tip, one barb or both, without lifting the pen. A head at each end works too.
 - **Elbows.** A stroke that runs level and upright by turns, as a diagram's connector does, comes out with square corners, even ones drawn rounded.
 - **Forgiving.** A closed shape whose ends stop a little short or run a little past is still closed. Fast and slow drawing read the same.
 - **Small and standalone:** about 7 KB minified and gzipped, no dependencies and no DOM. It runs in browsers, workers, Node and anywhere else JavaScript does.
@@ -109,7 +109,7 @@ An outline is turned but never mirrored, so a parallelogram leaning the other wa
 
 ```ts
 type RecognizedShape =
-  | { kind: "line" | "arrow"; start: Point; end: Point }
+  | { kind: "line" | "arrow"; start: Point; end: Point; startHead?: true }
   | {
       kind: "arc" | "curved-arrow";
       start: Point;
@@ -118,12 +118,14 @@ type RecognizedShape =
       center: Point; // of its circle
       radius: number;
       sweep: number; // degrees it turns through: positive clockwise on screen
+      startHead?: true;
     }
   | {
       kind: "elbow" | "elbow-arrow";
       start: Point;
       corners: Point[]; // one to four, in order
       end: Point;
+      startHead?: true;
     }
   | {
       kind: "polygon";
@@ -164,7 +166,7 @@ type ShapeName =
   | "hexagon";
 ```
 
-For an arrow, a curved arrow or an elbow arrow, `end` is the tip its head was drawn at. An elbow's runs are exactly level and upright by turns, from `start` through each corner to `end`, along the middle of where each was drawn. An ellipse drawn nearly round is a circle: as wide as it is tall, and level. A diamond stands on a corner: its corners are the middles of its box's sides. A rectangle or a diamond is a box, never a polygon: a four-cornered polygon is a parallelogram when both pairs of its opposite sides run parallel, a trapezoid when one pair does, and a quadrilateral otherwise.
+For an arrow, a curved arrow or an elbow arrow, `end` is the tip its head was drawn at. One drawn with a head at both ends has `startHead: true`, and one with a head only where the stroke began is turned round, so its head is always at `end`. An elbow's runs are exactly level and upright by turns, from `start` through each corner to `end`, along the middle of where each was drawn. An ellipse drawn nearly round is a circle: as wide as it is tall, and level. A diamond stands on a corner: its corners are the middles of its box's sides. A rectangle or a diamond is a box, never a polygon: a four-cornered polygon is a parallelogram when both pairs of its opposite sides run parallel, a trapezoid when one pair does, and a quadrilateral otherwise.
 
 A polygon is tidied as a box is squared up. One drawn nearly regular is made regular, a triangle's nearly square corner square, nearly parallel sides parallel, and two nearly equal sides equal, so an isosceles triangle or trapezoid comes out symmetric. A side within `levelSnap` of level or upright is made so. An uneven polygon keeps its corners where they were drawn.
 
@@ -197,7 +199,7 @@ The box (`{ x, y, width, height, rotation, center }`) that stretches and turns `
 
 ### `shapePath(shape, options?): string`
 
-SVG path data for the shape's outline, with an arrow's head.
+SVG path data for the shape's outline, with an arrow's head, or both of them.
 
 | Option       | Type     | Default |                                           |
 | ------------ | -------- | ------- | ----------------------------------------- |
@@ -207,7 +209,7 @@ SVG path data for the shape's outline, with an arrow's head.
 
 1. The stroke is evened out to 96 points along its length, so the speed it was drawn at doesn't matter.
 2. It's **closed** when its end comes back near its start: within a fifth of its size, over the last third of the stroke, so an overshoot counts.
-3. An **open** stroke is a line when the run to its farthest point stays straight, and an arrow when a short head follows that points back along the shaft. Otherwise it's an elbow when it runs level and upright by turns, each run straight and each turn close to the corner where the runs meet, and an elbow arrow when a head follows its last run. Otherwise it's an arc when it stays close to a circle, turning one way, and a curved arrow when a head follows.
+3. An **open** stroke is a line when the run to its farthest point stays straight, and an arrow when a short head follows that points back along the shaft. Otherwise it's an elbow when it runs level and upright by turns, each run straight and each turn close to the corner where the runs meet, and an elbow arrow when a head follows its last run. Otherwise it's an arc when it stays close to a circle, turning one way, and a curved arrow when a head follows. A head at the start is looked for first: barbs drawn to a tip, with the shaft leaving from there. With no head at the other end it needs both barbs, since one short stroke and a long one is a 1 or a check mark.
 4. A **closed** stroke is measured against a rectangle and an ellipse in the smallest box that holds it, and a diamond along its longest diagonal. The outline it strays from least wins, if it strays little enough. When a square fits both as a rectangle and as a diamond, the one that sits level was meant.
 5. It's also measured against a **polygon** through the corners it turns sharply at. Each side is the straight line nearest the stroke between two corners, and each corner is where two sides meet, so a corner drawn rounded comes out sharp. The polygon wins when it fits clearly better than the ellipse and the boxes, and when four corners don't make a box.
 
