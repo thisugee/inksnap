@@ -1,6 +1,6 @@
 {
   "name": "inksnap",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Recognize the shape a hand-drawn stroke was meant to be: a line, arrow, arc, box, ellipse or polygon.",
   "license": "MIT",
   "author": "Ugochukwu Nneji <talktougee@gmail.com>",
